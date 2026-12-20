@@ -24,39 +24,77 @@ final class ConnectionUrl
     ) {
     }
 
+    private static function urlError(): ConnectionException
+    {
+        return new ConnectionException('Invalid connection URL');
+    }
+
+    private static function urlNodeID(string $s): NodeID
+    {
+        try {
+            return new NodeID($s);
+        } catch (RobotRaconteurException) {
+            throw self::urlError();
+        }
+    }
+
+    /** Parse a connection URL (port of robotraconteur_typescript src/Transport.ts parseConnectionUrl) */
     public static function parse(string $url): self
     {
-        $u = parse_url($url);
-        if ($u === false || !isset($u['scheme'], $u['host'])) {
-            throw new ConnectionException("Invalid connection URL: $url");
+        if (!preg_match('~^([^:\s]+)://(?:((?:\[[A-Fa-f0-9:]+(?:%\w*)?\])|(?:[^\[\]:/?\s]+))(?::([^:/?\s]+))?|/)(?:/([^?\s]*))?\??(\S*)$~', $url, $m)) {
+            throw self::urlError();
         }
-        $scheme = strtolower($u['scheme']);
+        $scheme = $m[1];
+        $host = $m[2] ?? '';
         if ($scheme !== 'rr+tcp' && $scheme !== 'tcp') {
             throw new ConnectionException("Unsupported transport \"$scheme\": this client supports rr+tcp only");
         }
-        $path = $u['path'] ?? '';
-        if ($path !== '' && $path !== '/') {
-            throw new ConnectionException("Invalid connection URL path: $url");
+        if ($host === '') {
+            throw self::urlError();
         }
-        $q = [];
-        foreach (explode('&', $u['query'] ?? '') as $kv) {
-            if ($kv === '') {
+        $port = 48653;
+        if (($m[3] ?? '') !== '') {
+            if (!preg_match('/^\d{1,5}$/', $m[3]) || (int) $m[3] > 65535) {
+                throw self::urlError();
+            }
+            $port = (int) $m[3];
+        }
+        $path = $m[4] ?? '';
+        $query = $m[5] ?? '';
+
+        if ($scheme === 'tcp') {
+            $parts = array_values(array_filter(explode('/', $path), static fn ($x) => $x !== ''));
+            if ($query !== '' || count($parts) !== 2) {
+                throw self::urlError();
+            }
+            $is_id = preg_match('/[{\[]/', $parts[0]) === 1;
+            return new self($scheme, $host, $port, $is_id ? self::urlNodeID($parts[0]) : NodeID::any(),
+                $is_id ? '' : $parts[0], $parts[1]);
+        }
+        if ($path !== '') {
+            throw self::urlError();
+        }
+        $params = [];
+        foreach (explode('&', $query) as $q) {
+            if ($q === '') {
                 continue;
             }
-            $p = explode('=', $kv, 2);
-            $q[urldecode($p[0])] = urldecode($p[1] ?? '');
+            $kv = explode('=', $q);
+            if (count($kv) !== 2 || $kv[0] === '' || $kv[1] === '' || preg_match('/%(?![0-9A-Fa-f]{2})/', $kv[1])) {
+                throw self::urlError();
+            }
+            $params[$kv[0]] = rawurldecode($kv[1]);
         }
-        if (($q['service'] ?? '') === '') {
-            throw new ConnectionException("Connection URL has no service: $url");
+        $service = $params['service'] ?? '';
+        if (trim($service) === '') {
+            throw self::urlError();
         }
-        return new self(
-            $scheme,
-            $u['host'],
-            $u['port'] ?? 48653,
-            isset($q['nodeid']) ? new NodeID($q['nodeid']) : NodeID::any(),
-            $q['nodename'] ?? '',
-            $q['service']
-        );
+        $nodename = $params['nodename'] ?? '';
+        if ($nodename !== '' && !preg_match('/^[a-zA-Z][a-zA-Z0-9_.-]*$/', $nodename)) {
+            throw self::urlError();
+        }
+        $nodeid = isset($params['nodeid']) ? self::urlNodeID($params['nodeid']) : NodeID::any();
+        return new self($scheme, $host, $port, $nodeid, $nodename, $service);
     }
 }
 
