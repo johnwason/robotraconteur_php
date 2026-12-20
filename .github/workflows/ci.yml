@@ -1,0 +1,261 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      online:
+        description: Also run the online test against wstest2.wasontech.com
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The scripts expect the reference repos as siblings of this one, as in local development:
+#   $GITHUB_WORKSPACE/robotraconteur_php, robotraconteur (pinned core), robotraconteur_typescript (pinned parser)
+
+jobs:
+  pins:
+    runs-on: ubuntu-24.04
+    outputs:
+      rr_commit: ${{ steps.pins.outputs.RR_COMMIT }}
+      ts_commit: ${{ steps.pins.outputs.TS_COMMIT }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/pins.sh
+          sparse-checkout-cone-mode: false
+      - id: pins
+        run: |
+          . scripts/pins.sh
+          echo "RR_COMMIT=$RR_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "TS_COMMIT=$TS_COMMIT" >> "$GITHUB_OUTPUT"
+
+  generator:
+    needs: pins
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: robotraconteur_php
+      - uses: actions/checkout@v4
+        with:
+          repository: robotraconteur/robotraconteur
+          ref: ${{ needs.pins.outputs.rr_commit }}
+          path: robotraconteur
+          sparse-checkout: |
+            test/robdef
+            RobotRaconteurCore/src/RobotRaconteurServiceIndex.robdef
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          repository: robotraconteur/robotraconteur_typescript
+          ref: ${{ needs.pins.outputs.ts_commit }}
+          path: robotraconteur_typescript
+          sparse-checkout: src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate thunks for the core's test robdefs; generator tests
+        run: robotraconteur_php/scripts/gen.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generated
+          path: robotraconteur_php/build/generated
+          if-no-files-found: error
+
+  test-server:
+    needs: pins
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: robotraconteur_php
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: robotraconteur_php/build/bin
+          key: rr-test-server-ubuntu-24.04-${{ needs.pins.outputs.rr_commit }}-${{ hashFiles('robotraconteur_php/scripts/build.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: robotraconteur/robotraconteur
+          ref: ${{ needs.pins.outputs.rr_commit }}
+          path: robotraconteur
+      - name: Install build dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ libboost-all-dev libssl-dev \
+            libdbus-1-dev libbluetooth-dev libusb-1.0-0-dev libgtest-dev
+      - name: Build the core's test server and RobotRaconteurGen
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          JOBS=$(nproc) robotraconteur_php/scripts/build.sh
+          mkdir -p robotraconteur_php/build/bin
+          cp robotraconteur_php/build/rr/test/out/bin/robotraconteur_test_server robotraconteur_php/build/rr/out/bin/RobotRaconteurGen \
+            robotraconteur_php/build/bin/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-server
+          path: robotraconteur_php/build/bin
+          if-no-files-found: error
+
+  unit:
+    needs: [pins, generator]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.2', '8.3', '8.4', '8.5']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: robotraconteur_php
+      - uses: actions/checkout@v4
+        with:
+          repository: robotraconteur/robotraconteur
+          ref: ${{ needs.pins.outputs.rr_commit }}
+          path: robotraconteur
+          sparse-checkout: test/data
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: none
+      - uses: actions/download-artifact@v4
+        with:
+          name: generated
+          path: robotraconteur_php/build/generated
+      - name: Lint
+        run: |
+          cd robotraconteur_php
+          find src examples test build/generated -name '*.php' -print0 | xargs -0 -n1 php -l | grep -v '^No syntax errors' || true
+          find src examples test build/generated -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+      - name: Unit tests
+        run: cd robotraconteur_php && scripts/test.sh test/unit/*.php
+
+  interop:
+    needs: [pins, generator, test-server]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.3', '8.5']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: robotraconteur_php
+      - uses: actions/checkout@v4
+        with:
+          repository: robotraconteur/robotraconteur
+          ref: ${{ needs.pins.outputs.rr_commit }}
+          path: robotraconteur
+          sparse-checkout: test/data
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: openssl
+          coverage: none
+          tools: none
+      - name: Install the test server's libraries, nginx and openssl (WebSocket proxy)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nginx openssl libboost-chrono1.83.0t64 \
+            libboost-filesystem1.83.0 libboost-program-options1.83.0 libboost-random1.83.0 libboost-thread1.83.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: generated
+          path: robotraconteur_php/build/generated
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-server
+          path: robotraconteur_php/build/rr/test/out/bin
+      - run: chmod +x robotraconteur_php/build/rr/test/out/bin/*
+      - name: Interop tests (tcp, ws, ws and wss through nginx)
+        run: cd robotraconteur_php && scripts/test.sh test/interop/*.php
+
+  wordpress:
+    needs: [pins, generator, test-server]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: robotraconteur_php
+      - uses: actions/checkout@v4
+        with:
+          repository: robotraconteur/robotraconteur
+          ref: ${{ needs.pins.outputs.rr_commit }}
+          path: robotraconteur
+          sparse-checkout: test/data
+      - name: Install nginx, php-fpm and the test server's libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nginx unzip php8.3-fpm php8.3-cli php8.3-sqlite3 \
+            php8.3-xml php8.3-mbstring libboost-chrono1.83.0t64 libboost-filesystem1.83.0 \
+            libboost-program-options1.83.0 libboost-random1.83.0 libboost-thread1.83.0
+          sudo systemctl stop nginx php8.3-fpm || true
+      - name: Fetch the pinned WordPress, SQLite plugin and wp-cli
+        run: robotraconteur_php/scripts/fetch_wp.sh "$RUNNER_TEMP/wp-dist"
+      - uses: actions/download-artifact@v4
+        with:
+          name: generated
+          path: robotraconteur_php/build/generated
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-server
+          path: robotraconteur_php/build/rr/test/out/bin
+      - run: chmod +x robotraconteur_php/build/rr/test/out/bin/*
+      - name: WordPress final check
+        run: |
+          sudo env "PATH=$RUNNER_TEMP/wp-dist:$PATH" WP_DIST="$RUNNER_TEMP/wp-dist" PHP_FPM=php-fpm8.3 \
+            robotraconteur_php/scripts/test_wordpress.sh
+      - name: Logs
+        if: failure()
+        run: sudo sh -c 'tail -n 50 /tmp/wpcheck/*.log /tmp/wpcheck/wordpress/wp-content/debug.log 2>/dev/null' || true
+
+  online:
+    if: github.event_name == 'workflow_dispatch' && inputs.online
+    needs: [pins, test-server]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: robotraconteur_php
+      - uses: actions/checkout@v4
+        with:
+          repository: robotraconteur/robotraconteur_typescript
+          ref: ${{ needs.pins.outputs.ts_commit }}
+          path: robotraconteur_typescript
+          sparse-checkout: src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: openssl
+          coverage: none
+          tools: none
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libboost-chrono1.83.0t64 libboost-filesystem1.83.0 \
+            libboost-program-options1.83.0 libboost-random1.83.0 libboost-thread1.83.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-server
+          path: robotraconteur_php/build/rr/out/bin
+      - run: chmod +x robotraconteur_php/build/rr/out/bin/*
+      - name: Pull the robdef from wstest2.wasontech.com, generate, test
+        run: |
+          cd robotraconteur_php
+          scripts/test_online.sh pull
+          node --experimental-transform-types --no-warnings --import ./gen/ts-resolve.mjs gen/rrphpgen.ts \
+            --outdir build/online/generated build/online/*.robdef
+          scripts/test_online.sh test

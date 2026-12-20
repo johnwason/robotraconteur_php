@@ -4,7 +4,7 @@
 #   scripts/test_online.sh pull    pull the robdef from wstest2.wasontech.com with RobotRaconteurGen
 #   scripts/test_online.sh test    run test/online/*.php
 set -euo pipefail
-cd /work/robotraconteur_php
+cd "$(dirname "$0")/.."
 case "${1:-}" in
   pull)
     rm -rf build/online; mkdir -p build/online

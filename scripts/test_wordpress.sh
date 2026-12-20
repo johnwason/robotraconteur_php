@@ -2,11 +2,15 @@
 # WordPress final check (scripts/podman.sh wptest, image docker/Dockerfile.wp, --network=none): a fresh WordPress
 # on nginx + php-fpm + SQLite with the example plugin (examples/wordpress/rr-telemetry) and the test plugin
 # (test/wordpress/rr-php-wp-test), both bundling the runtime and the generated thunks, against the core's C++
-# test server on localhost. Needs scripts/podman.sh build and gen first.
+# test server on localhost. Needs scripts/podman.sh build and gen first. Runs as root (php-fpm -R, nginx); in CI
+# with sudo. WP_DIST holds the pinned WordPress, SQLite plugin (wordpress.tar.gz, sqlite.zip) and wp on the PATH.
 #   scripts/test_wordpress.sh [--repeat N] [--keep]
 set -euo pipefail
-cd /work/robotraconteur_php
+cd "$(dirname "$0")/.."
 REPO=$PWD
+RR_SRC=${RR_SRC:-$REPO/../robotraconteur}
+WP_DIST=${WP_DIST:-/opt/wp-dist}
+PHP_FPM=${PHP_FPM:-php-fpm8.3}
 REPEAT=1
 KEEP=0
 while [ $# -gt 0 ]; do
@@ -60,8 +64,8 @@ start_server() {
 }
 
 setup_wordpress() {
-  tar -xzf /opt/wp-dist/wordpress.tar.gz -C $BASE
-  unzip -q /opt/wp-dist/sqlite.zip -d "$W/wp-content/plugins"
+  tar -xzf "$WP_DIST/wordpress.tar.gz" -C $BASE
+  unzip -q "$WP_DIST/sqlite.zip" -d "$W/wp-content/plugins"
   local sq="$W/wp-content/plugins/sqlite-database-integration"
   sed -e "s#{SQLITE_IMPLEMENTATION_FOLDER_PATH}#$sq#" -e "s#{SQLITE_PLUGIN}#sqlite-database-integration/load.php#" \
     "$sq/db.copy" > "$W/wp-content/db.php"
@@ -72,7 +76,7 @@ setup_wordpress() {
   mkdir -p "$W/wp-content/plugins/rr-php-wp-test/support"
   cp "$REPO"/test/support/{harness,ClientTests,ServiceTestClient,ServiceTestClient2,ServiceTest2,ServiceTestUtil,TestVectors}.php \
     "$W/wp-content/plugins/rr-php-wp-test/support/"
-  cp /work/robotraconteur/test/data/test_vectors.bin "$W/wp-content/plugins/rr-php-wp-test/"
+  cp "$RR_SRC/test/data/test_vectors.bin" "$W/wp-content/plugins/rr-php-wp-test/"
 
   WP config create --dbname=wp --dbuser=wp --dbpass=wp --dbhost=localhost --skip-check --quiet --extra-php <<PHP
 define('DB_DIR', '$BASE/db');
@@ -111,7 +115,7 @@ php_admin_flag[log_errors] = on
 php_admin_value[ffi.enable] = false
 php_admin_value[memory_limit] = 256M
 CONF
-  php-fpm8.3 -R -y $BASE/php-fpm.conf
+  "$PHP_FPM" -R -y $BASE/php-fpm.conf
   cat > $BASE/nginx.conf <<CONF
 user root;
 worker_processes 2;

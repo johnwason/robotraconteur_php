@@ -19,9 +19,14 @@ final class WebSocketProxy
     /** @var resource|null */
     private $proc = null;
 
+    private static function nginx(): string
+    {
+        return is_executable('/usr/sbin/nginx') ? '/usr/sbin/nginx' : trim((string) shell_exec('command -v nginx'));
+    }
+
     public static function available(): bool
     {
-        return is_executable('/usr/sbin/nginx') && trim((string) shell_exec('command -v openssl')) !== '';
+        return self::nginx() !== '' && trim((string) shell_exec('command -v openssl')) !== '';
     }
 
     public function __construct(int $backendPort)
@@ -71,7 +76,7 @@ final class WebSocketProxy
           }
         }
         CONF);
-        $this->proc = proc_open(['/usr/sbin/nginx', '-p', $d, '-c', "$d/nginx.conf", '-g', 'daemon off;'],
+        $this->proc = proc_open([self::nginx(), '-p', $d, '-c', "$d/nginx.conf", '-g', 'daemon off;'],
             [0 => ['file', '/dev/null', 'r'], 1 => ['file', "$d/stdout.log", 'w'], 2 => ['file', "$d/stderr.log", 'w']], $pipes);
         $t = microtime(true) + 10;
         while (microtime(true) < $t) {

@@ -1,5 +1,6 @@
 # Pinned dependency versions. Sourced by the scripts. Keep in sync with CLAUDE.md ("Pinned dependencies").
 RR_COMMIT=e1e423a4ccebfba22c4548763ca777ccdda6314e   # core release v1.4.0 (../robotraconteur, read-only)
+TS_COMMIT=0d199d20f0b2e9f7ac8843aef41a175a8d9b514d   # ../robotraconteur_typescript (read-only; its parser is used by the generator)
 NODE_IMAGE=docker.io/library/node:22-bookworm-slim   # generator (type stripping needs Node >= 22.18)
 # WordPress final check (docker/Dockerfile.wp). sha256 computed from the official HTTPS downloads on 2026-12-20.
 WP_VERSION=7.2
