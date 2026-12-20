@@ -13,7 +13,8 @@ and connects with `ConnectClientCombined` + `returnservicedefs = "false"`.
 - `../robotraconteur` (core, pinned v1.4.0 `e1e423a4`), `../robotraconteur_typescript`,
   `../robotraconteur_standards` and `../robotraconteur_julia` are read-only references. Do not edit them.
 - Authority: C++ core > standards drafts > TypeScript port. Record disagreements in `docs/spec-discrepancies.md`.
-- Local git, small commits, no remote, no push. Commit messages end with the Co-Authored-By line.
+- Small commits; remote `origin` is https://github.com/johnwason/robotraconteur_php (public: never commit secrets).
+  Push only when the user asks. Commit messages end with the Co-Authored-By line.
 - Out of scope, by decision: memories (dropped by the user), events, callbacks, pipes, streaming wires, services,
   discovery, Robot Raconteur TLS (`rrs+…`). WebSockets (`rr+ws`, `rr+wss`) are supported.
 
