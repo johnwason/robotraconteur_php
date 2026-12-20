@@ -38,6 +38,12 @@ a path, over port 443.
 - The core's test server is started with `ROBOTRACONTEUR_TCP_SERVER_REUSEADDR=true`: WebSocket servers close TCP
   first, so the port sits in TIME_WAIT and back-to-back test runs could not bind it.
 
+## CI (2026-12-20)
+
+GitHub Actions, no podman: generator and golden test; lint and unit tests on PHP 8.1, 8.2, 8.3, 8.4, 8.5; interop
+(all four transports) on 8.1, 8.3, 8.5; the WordPress final check on the runner's nginx and php-fpm 8.3. The core's
+test server is built once per pinned commit and cached. CI found that `str_split('')` is `['']` on PHP 8.1 (fixed).
+
 ## Known limits and ideas
 
 - Generated thunks are needed for every type sent or received, including types from imported definitions. The

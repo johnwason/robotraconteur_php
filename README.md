@@ -136,6 +136,10 @@ scripts/podman.sh wptest         # WordPress final check: both plugins on a real
 scripts/podman.sh online         # opt-in, uses the network: tests against wstest2.wasontech.com (ASP.NET)
 ```
 
+GitHub Actions (`.github/workflows/ci.yml`) runs the same scripts without podman: the generator and its tests,
+lint and unit tests on PHP 8.1–8.5, interop tests on PHP 8.1, 8.3 and 8.5, and the WordPress final check. The
+online test runs only when started by hand (workflow_dispatch with `online`).
+
 The interop tests run every client test over `rr+tcp`, `rr+ws` to the core, and `rr+ws`/`rr+wss` through nginx at a
 path with a test CA.
 

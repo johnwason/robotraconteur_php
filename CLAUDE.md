@@ -40,4 +40,8 @@ scripts/podman.sh online   # opt-in, network: pull wstest2's robdef with RobotRa
 RRTEST_ONLY=TestPods RRTEST_TRANSPORT=wss-proxy scripts/podman.sh test test/interop/test_interop.php   # one test, one transport
 ```
 
+CI: `.github/workflows/ci.yml` (GitHub Actions, no podman) runs the same scripts with the reference repos checked
+out as siblings at the commits in `scripts/pins.sh` (`RR_COMMIT`, `TS_COMMIT`); keep the scripts free of `/work`
+paths.
+
 `build` must run before `test`/`wptest` (test server in `build/rr`), and `gen` before both (`build/generated`).
