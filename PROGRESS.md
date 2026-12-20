@@ -21,7 +21,7 @@ Plan: pure-PHP client with generated thunks (approved 2026-12-20). All milestone
   concurrent example reads; no connections left open to the test server; no PHP notices, warnings or errors in any
   log.
 
-## WebSocket transport (branch `websocket`, 2026-12-20)
+## WebSocket transport (merged into master 2026-12-20)
 
 `rr+ws` and `rr+wss` (`src/WebSocket.php`), so PHP can reach Robot Raconteur hosted in a web server (ASP.NET) at
 a path, over port 443.

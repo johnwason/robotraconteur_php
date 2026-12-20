@@ -15,7 +15,7 @@ and connects with `ConnectClientCombined` + `returnservicedefs = "false"`.
 - Authority: C++ core > standards drafts > TypeScript port. Record disagreements in `docs/spec-discrepancies.md`.
 - Local git, small commits, no remote, no push. Commit messages end with the Co-Authored-By line.
 - Out of scope, by decision: memories (dropped by the user), events, callbacks, pipes, streaming wires, services,
-  discovery, Robot Raconteur TLS (`rrs+…`). WebSockets (`rr+ws`, `rr+wss`) are supported (branch `websocket`).
+  discovery, Robot Raconteur TLS (`rrs+…`). WebSockets (`rr+ws`, `rr+wss`) are supported.
 
 ## Layout
 
