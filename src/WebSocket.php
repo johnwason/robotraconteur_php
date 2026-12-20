@@ -130,6 +130,9 @@ final class WebSocket
     public static function dataFrames(string $data): string
     {
         $out = '';
+        if ($data === '') {
+            return $out; // str_split('') is [''] before PHP 8.2
+        }
         foreach (str_split($data, self::MAX_SEND_FRAME) as $chunk) {
             $out .= self::frame(self::OP_BINARY, $chunk);
         }
