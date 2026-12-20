@@ -18,8 +18,14 @@ final class TestVectors
     /** @var array<string, array{0: int, 1: int, 2: int}> name => [type code, count, offset] */
     private static array $index = [];
 
+    /** Set to read the blob from another place (the WordPress test plugin bundles a copy) */
+    public static ?string $file = null;
+
     public static function path(): string
     {
+        if (self::$file !== null) {
+            return self::$file;
+        }
         $src = getenv('RR_SOURCE_DIR') ?: dirname(__DIR__, 3) . '/robotraconteur';
         return "$src/test/data/test_vectors.bin";
     }

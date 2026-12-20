@@ -1,0 +1,26 @@
+# WordPress final check image: nginx + php-fpm 8.3 + SQLite (no MySQL), pinned WordPress, SQLite Database
+# Integration plugin and wp-cli. Only this build uses the network; the tests run with --network=none.
+# PHP has only Ubuntu's default extensions plus sqlite3, xml and mbstring (no FFI), like a shared host.
+FROM ubuntu:24.04
+ARG WP_VERSION
+ARG WP_SHA256
+ARG WP_SQLITE_VERSION
+ARG WP_SQLITE_SHA256
+ARG WP_CLI_VERSION
+ARG WP_CLI_SHA256
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      php8.3-fpm php8.3-cli php8.3-sqlite3 php8.3-xml php8.3-mbstring \
+      nginx curl ca-certificates unzip iproute2 procps \
+      libboost-chrono1.83.0t64 libboost-filesystem1.83.0 libboost-program-options1.83.0 \
+      libboost-random1.83.0 libboost-thread1.83.0 libssl3t64 \
+    && rm -rf /var/lib/apt/lists/*
+RUN set -eu; mkdir -p /opt/wp-dist; cd /opt/wp-dist; \
+    curl -fsSLo wordpress.tar.gz "https://wordpress.org/wordpress-${WP_VERSION}.tar.gz"; \
+    echo "${WP_SHA256}  wordpress.tar.gz" | sha256sum -c -; \
+    curl -fsSLo sqlite.zip "https://downloads.wordpress.org/plugin/sqlite-database-integration.${WP_SQLITE_VERSION}.zip"; \
+    echo "${WP_SQLITE_SHA256}  sqlite.zip" | sha256sum -c -; \
+    curl -fsSLo /usr/local/bin/wp "https://github.com/wp-cli/wp-cli/releases/download/v${WP_CLI_VERSION}/wp-cli-${WP_CLI_VERSION}.phar"; \
+    echo "${WP_CLI_SHA256}  /usr/local/bin/wp" | sha256sum -c -; \
+    chmod 0755 /usr/local/bin/wp; \
+    chmod -R a+rX /opt/wp-dist

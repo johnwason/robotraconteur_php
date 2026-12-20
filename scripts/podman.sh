@@ -47,7 +47,9 @@ run() {
 cmd="${1:-build}"; shift || true
 case "$cmd" in
   image)    podman build -t "$IMAGE" -f "$HERE/docker/Dockerfile.dev" "$HERE/docker" ;;
-  image-wp) podman build -t "$WP_IMAGE" -f "$HERE/docker/Dockerfile.wp" "$HERE/docker" ;;
+  image-wp) podman build -t "$WP_IMAGE" -f "$HERE/docker/Dockerfile.wp" \
+              $(for v in WP_VERSION WP_SHA256 WP_SQLITE_VERSION WP_SQLITE_SHA256 WP_CLI_VERSION WP_CLI_SHA256; do echo "--build-arg $v=${!v}"; done) \
+              "$HERE/docker" ;;
   build)    check_core; run "$IMAGE" "scripts/build.sh $*" ;;
   gen)      run "$NODE_IMAGE" "scripts/gen.sh $*" ;;
   test)     run "$IMAGE" "scripts/test.sh $*" ;;

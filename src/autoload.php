@@ -5,6 +5,11 @@
 
 declare(strict_types=1);
 
+// Several plugins may each bundle a copy of the runtime: the first one loaded is used
+if (class_exists(\RobotRaconteur\ServiceStub::class, false)) {
+    return;
+}
+
 foreach (['DataTypes', 'Errors', 'NodeID', 'Values', 'Numeric', 'Message', 'Types', 'Pack', 'Client', 'ServiceStub'] as $f) {
     require_once __DIR__ . "/$f.php";
 }

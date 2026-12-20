@@ -6,9 +6,18 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/../../src/autoload.php';
+// The WordPress test plugin loads its own bundled copy of the runtime first
+if (!class_exists(\RobotRaconteur\Message::class, false)) {
+    require_once __DIR__ . '/../../src/autoload.php';
+}
 
-$GLOBALS['rr_test'] = ['pass' => 0, 'fail' => 0, 'group' => ''];
+$GLOBALS['rr_test'] = ['pass' => 0, 'fail' => 0, 'group' => '', 'details' => []];
+
+/** Reset the counts (the WordPress test plugin runs one group per request) */
+function rr_test_reset(): void
+{
+    $GLOBALS['rr_test'] = ['pass' => 0, 'fail' => 0, 'group' => '', 'details' => []];
+}
 
 function rr_group(string $name): void
 {
@@ -26,7 +35,13 @@ function rr_fail(string $msg): void
             break;
         }
     }
-    fwrite(STDERR, "FAIL [{$GLOBALS['rr_test']['group']}] $where: $msg\n");
+    $line = "FAIL [{$GLOBALS['rr_test']['group']}] $where: $msg";
+    if (count($GLOBALS['rr_test']['details']) < 100) {
+        $GLOBALS['rr_test']['details'][] = $line;
+    }
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, "$line\n");
+    }
 }
 
 function check(bool $cond, string $msg = 'check failed'): void
