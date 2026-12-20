@@ -1,0 +1,50 @@
+service experimental.golden
+
+stdver 0.10
+import com.robotraconteur.testing.TestService2
+
+using com.robotraconteur.testing.TestService2.subobj
+
+constant string greeting "hi \"there\"\n"
+constant int32[] counts {1, -2, 0x10}
+
+enum mode
+    idle = 0,
+    running,
+    fault = -1
+end
+
+exception golden_error
+
+struct reading
+    field double value
+    field string{list} tags
+    field varvalue extra
+    field mode state
+end
+
+pod cell
+    field int8[4-] data
+    field double scale
+end
+
+namedarray point
+    field double x
+    field double y
+end
+
+object robot
+    constant string kind "golden"
+    property double speed [readonly]
+    property reading last
+    property point[] path
+    function int32 add(int32 a, int32 b)
+    function double{generator} samples(uint32 count)
+    objref subobj sub
+    objref robot{int32} children
+    wire cell status [readonly]
+    event changed()
+    callback void notify(string msg)
+    pipe double stream
+    memory double[] buf
+end

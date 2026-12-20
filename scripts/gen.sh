@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Generates PHP thunks for the core's test robdefs into build/generated (scripts/podman.sh gen, Node image).
 set -euo pipefail
+# --update-golden rewrites gen/tests/golden from the current generator (review the diff before committing)
+[ "${1:-}" = "--update-golden" ] && export RRPHPGEN_UPDATE_GOLDEN=1
 cd /work/robotraconteur_php
 RR=/work/robotraconteur
 rm -rf build/generated
