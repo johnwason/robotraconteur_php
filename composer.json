@@ -1,0 +1,16 @@
+{
+    "name": "robotraconteur/robotraconteur-php",
+    "description": "Experimental pure-PHP Robot Raconteur client (client only, synchronous, generated thunks)",
+    "type": "library",
+    "license": "Apache-2.0",
+    "keywords": ["robotics", "robot raconteur", "rpc"],
+    "require": {
+        "php": ">=8.1"
+    },
+    "autoload": {
+        "files": ["src/autoload.php"]
+    },
+    "archive": {
+        "exclude": ["/build", "/test", "/docker", "/scripts", "/examples"]
+    }
+}
