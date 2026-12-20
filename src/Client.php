@@ -339,7 +339,7 @@ final class ClientContext
     private ?TcpConnection $conn = null;
     private int $requestNumber = 0;
     private int $messageNumber = 0;
-    /** @var array<string, ServiceStub> */
+    /** @var \WeakReference<ServiceStub>[] */
     private array $stubs = [];
 
     public function __construct(public readonly TypeRegistry $types)
@@ -427,9 +427,6 @@ final class ClientContext
     /** The stub of an object, by its path and type. $declared: the objref's declared type, a fallback */
     public function stubFor(string $path, string $type, ?string $declared): ServiceStub
     {
-        if (isset($this->stubs[$path])) {
-            return $this->stubs[$path];
-        }
         $t = $this->types->find($type);
         if ($t === null || $t[0] !== 'object') {
             $t = $declared !== null ? $this->types->find($declared) : null;
@@ -438,15 +435,21 @@ final class ClientContext
             }
         }
         $class = $t[1];
-        return $this->stubs[$path] = new $class($this, $path, $type);
+        $stub = new $class($this, $path, $type);
+        // Weakly, so the connection closes when the last stub is freed
+        $this->stubs[] = \WeakReference::create($stub);
+        if (count($this->stubs) > 64) {
+            $this->stubs = array_values(array_filter($this->stubs, static fn ($w) => $w->get() !== null));
+        }
+        return $stub;
     }
 
-    /** The stub of an objref path, asking the service for its type (ObjectTypeName) */
+    /**
+     * The stub of an objref path. The service is asked for the object's type each time (ObjectTypeName), since
+     * the object at a path can change after the service releases it.
+     */
     public function findObjRef(string $path, ?string $declared): ServiceStub
     {
-        if (isset($this->stubs[$path])) {
-            return $this->stubs[$path];
-        }
         $e = new MessageEntry(MessageEntryType::OBJECT_TYPE_NAME);
         $e->servicePath = $path;
         $e->add(MessageElement::string('clientversion', self::CLIENT_VERSION));
@@ -455,6 +458,17 @@ final class ClientContext
             throw new ObjectNotFoundException('Object type was not returned');
         }
         return $this->stubFor($path, $type, $declared);
+    }
+
+    /** Mark the stubs of a released path, and of the objects under it, released */
+    private function releasePath(string $path): void
+    {
+        foreach ($this->stubs as $w) {
+            $stub = $w->get();
+            if ($stub !== null && ($stub->rrPath() === $path || str_starts_with($stub->rrPath(), $path . '.'))) {
+                $stub->rrReleased = true;
+            }
+        }
     }
 
     public function isConnected(): bool
@@ -531,6 +545,9 @@ final class ClientContext
                     throw new InvalidEndpointException('Invalid endpoint: the service closed the connection');
                 }
                 switch ($r->entryType) {
+                    case MessageEntryType::SERVICE_PATH_RELEASED_REQ:
+                        $this->releasePath($r->servicePath);
+                        continue 2;
                     case MessageEntryType::SERVICE_CLOSED:
                         $this->shutdown();
                         throw new ConnectionException('Service closed');
@@ -612,8 +629,11 @@ final class ClientContext
     {
         $this->conn?->close();
         $this->conn = null;
-        foreach ($this->stubs as $s) {
-            $s->rrReleased = true;
+        foreach ($this->stubs as $w) {
+            $stub = $w->get();
+            if ($stub !== null) {
+                $stub->rrReleased = true;
+            }
         }
         $this->stubs = [];
     }
