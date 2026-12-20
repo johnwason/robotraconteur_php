@@ -10,7 +10,7 @@ import { main } from "../rrphpgen.ts";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const golden = path.join(here, "golden");
-const rrRobdef = process.env.RR_ROBDEF_DIR ?? "/work/robotraconteur/test/robdef";
+const rrRobdef = process.env.RR_ROBDEF_DIR ?? path.join(here, "..", "..", "..", "robotraconteur", "test", "robdef");
 
 function listFiles(dir: string, base = dir): string[]
 {
