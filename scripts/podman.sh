@@ -36,7 +36,7 @@ run() {
     --network="${RRPHP_NETWORK:-none}" \
     --userns=keep-id ${RRPHP_PODMAN_ARGS:-} \
     -e HOME=/tmp/home -e JOBS="$JOBS" \
-    $(for v in REPEAT RRTEST_VERBOSE; do [ -n "${!v:-}" ] && echo "-e $v=${!v}"; done) \
+    $(for v in REPEAT RRTEST_VERBOSE RRTEST_ONLY RRTEST_TRANSPORT; do [ -n "${!v:-}" ] && echo "-e $v=${!v}"; done) \
     -v "$RR_SRC_DIR:/work/robotraconteur:ro,Z" \
     -v "$TS_SRC_DIR:/work/robotraconteur_typescript:ro,Z" \
     -v "$HERE:/work/robotraconteur_php:Z" \
