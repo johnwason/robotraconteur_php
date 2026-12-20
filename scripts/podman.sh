@@ -8,6 +8,7 @@
 #   scripts/podman.sh image-wp         build the WordPress test image
 #   scripts/podman.sh wptest           run the WordPress final check (scripts/test_wordpress.sh)
 #   scripts/podman.sh shell [cmd..]    shell in the dev container
+#   scripts/podman.sh online           opt-in tests against public servers (wstest2.wasontech.com); uses the network
 # ../robotraconteur (the core) and ../robotraconteur_typescript are mounted read-only.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,7 +33,7 @@ run() {
   local image="$1"; shift
   podman volume exists rr-php-cache || podman volume create rr-php-cache >/dev/null
   podman run --rm -i $( [ -t 0 ] && echo -t ) \
-    --network=none \
+    --network="${RRPHP_NETWORK:-none}" \
     --userns=keep-id ${RRPHP_PODMAN_ARGS:-} \
     -e HOME=/tmp/home -e JOBS="$JOBS" \
     $(for v in REPEAT RRTEST_VERBOSE; do [ -n "${!v:-}" ] && echo "-e $v=${!v}"; done) \
@@ -55,5 +56,9 @@ case "$cmd" in
   test)     run "$IMAGE" "scripts/test.sh $*" ;;
   wptest)   RRPHP_PODMAN_ARGS="--userns= ${RRPHP_PODMAN_ARGS:-}" run "$WP_IMAGE" "scripts/test_wordpress.sh $*" ;;
   shell)    run "$IMAGE" "${*:-bash}" ;;
+  online)   RRPHP_NETWORK=pasta run "$IMAGE" "scripts/test_online.sh pull"
+            run "$NODE_IMAGE" "node --experimental-transform-types --no-warnings --import ./gen/ts-resolve.mjs gen/rrphpgen.ts --outdir build/online/generated build/online/*.robdef"
+            RRPHP_NETWORK=pasta run "$IMAGE" "scripts/test_online.sh test" ;;
+  online-shell) RRPHP_NETWORK=pasta run "$IMAGE" "${*:-bash}" ;;
   *) echo "unknown command $cmd" >&2; exit 2 ;;
 esac

@@ -23,3 +23,5 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 ENV CCACHE_DIR=/cache/ccache
 WORKDIR /work/robotraconteur_php
+# rr+ws/rr+wss tests: nginx as a WebSocket TLS proxy with a path, openssl to make a test CA
+RUN apt-get update && apt-get install -y --no-install-recommends nginx openssl && rm -rf /var/lib/apt/lists/*

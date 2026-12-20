@@ -49,8 +49,8 @@ final class RR_Telemetry_Admin
         $in = is_array($in) ? $in : [];
         $old = RR_Telemetry::settings();
         $url = trim((string) ($in['url'] ?? ''));
-        if ($url !== '' && !preg_match('#^(rr\+tcp|tcp)://#', $url)) {
-            add_settings_error(RR_TELEMETRY_OPTION, 'url', __('The URL must start with rr+tcp://', 'rr-telemetry'));
+        if ($url !== '' && !preg_match('#^(rr\+tcp|tcp|rr\+ws|rr\+wss)://#', $url)) {
+            add_settings_error(RR_TELEMETRY_OPTION, 'url', __('The URL must start with rr+tcp://, rr+ws:// or rr+wss://', 'rr-telemetry'));
             $url = $old['url'];
         }
         $password = (string) ($in['password'] ?? '');

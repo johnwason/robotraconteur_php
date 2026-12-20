@@ -51,7 +51,7 @@ bundle() { # plugin source dir, destination
 
 start_server() {
   rm -f $BASE/server.in; mkfifo $BASE/server.in
-  "$SERVER_BIN" --robotraconteur-discovery-listening-enable=false --robotraconteur-discovery-announce-enable=false \
+  ROBOTRACONTEUR_TCP_SERVER_REUSEADDR=true "$SERVER_BIN" --robotraconteur-discovery-listening-enable=false --robotraconteur-discovery-announce-enable=false \
     --robotraconteur-tcp-listen-localhost=true < $BASE/server.in > $BASE/server.log 2>&1 &
   PIDS+=($!)
   exec 3> $BASE/server.in
@@ -131,6 +131,14 @@ http {
     root $W;
     index index.php;
     location / { try_files \$uri \$uri/ /index.php?\$args; }
+    # Robot Raconteur hosted at a path of the web site, as an ASP.NET site would; the core serves WebSocket at /
+    location = /robotraconteur {
+      proxy_pass http://127.0.0.1:22222/;
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade \$http_upgrade;
+      proxy_set_header Connection "upgrade";
+      proxy_read_timeout 600s;
+    }
     location ~ \.php\$ {
       include /etc/nginx/fastcgi_params;
       fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
@@ -161,6 +169,8 @@ one_run() {
   local groups
   groups=$(get /wp-json/rr-php-wp-test/v1/groups | CHECK groups)
   for g in $groups; do get /wp-json/rr-php-wp-test/v1/run/$g | CHECK group "$g"; done
+  log "client test groups over rr+ws through this site's nginx"
+  for g in $groups; do get "/wp-json/rr-php-wp-test/v1/run/$g?transport=ws" | CHECK group "$g"; done
 
   log "example plugin: REST read"
   WP --quiet option update rr_telemetry_settings --format=json \
@@ -171,6 +181,9 @@ one_run() {
   WP --quiet option patch update rr_telemetry_settings url "$S2"
   WP --quiet option patch update rr_telemetry_settings members "peekwire, testenum1_prop, no_such_member"
   get /wp-json/rr-telemetry/v1/read | CHECK telemetry '{"peekwire":56295674,"testenum1_prop":-1,"no_such_member":null}' > /dev/null
+  WP transient delete rr_telemetry_cache --quiet
+  WP --quiet option patch update rr_telemetry_settings url 'rr+ws://localhost:8080/robotraconteur?service=RobotRaconteurTestService2'
+  get /wp-json/rr-telemetry/v1/read | CHECK telemetry '{"peekwire":56295674,"testenum1_prop":-1}' > /dev/null
   WP transient delete rr_telemetry_cache --quiet
   WP --quiet option patch update rr_telemetry_settings url 'rr+tcp://localhost:22222?service=NoSuchService'
   local code

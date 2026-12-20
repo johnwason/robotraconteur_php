@@ -2,7 +2,8 @@
 
 Shows robot telemetry on a WordPress page, read with the experimental pure-PHP Robot Raconteur client.
 
-- **Settings › Robot telemetry**: the robot URL (`rr+tcp://host:port?service=name`), the members to read (properties,
+- **Settings › Robot telemetry**: the robot URL (`rr+tcp://host:port?service=name`, or
+  `rr+wss://example.com/robotraconteur?service=name` for a service hosted in a web server), the members to read (properties,
   or wires, whose in value is peeked), the cache time, a timeout, optional username and password, and whether
   visitors may read the values.
 - **REST route** `GET /wp-json/rr-telemetry/v1/read` returns `{"time_ms": …, "values": {"member": value, …},
@@ -29,8 +30,8 @@ Then zip `rr-telemetry/` and install it. If another plugin bundles the client to
 
 - The password is stored in the WordPress options table like other plugin settings. Use a robot account that can
   only read.
-- The web server must be able to reach the robot over TCP. Many shared hosts block outbound connections to
-  arbitrary ports.
+- The web server must be able to reach the robot. Many shared hosts block outbound connections to arbitrary ports
+  but allow 443, so `rr+wss` to a service behind an HTTPS server is the most likely to work.
 - Values are converted to JSON: complex numbers as `{"real", "imag"}`, multidimensional arrays as
   `{"dims", "data"}`, and structs, pods and namedarrays as objects.
 - Tested by `scripts/podman.sh wptest` in this repo (WordPress 7.2, nginx, php-fpm 8.3).

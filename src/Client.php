@@ -2,7 +2,8 @@
 // Copyright 2026 the robotraconteur_php authors. SPDX-License-Identifier: Apache-2.0
 //
 // The TCP transport (raw rr+tcp, robotraconteur_standards draft/tcp_transport.md and
-// basic_stream_protocol.md) and the client endpoint (draft/object_protocol.md). Synchronous: a request is sent
+// basic_stream_protocol.md; rr+ws and rr+wss through WebSocket.php) and the client endpoint
+// (draft/object_protocol.md). Synchronous: a request is sent
 // and messages are read until its reply arrives. Messages that are not the reply are answered when the
 // protocol needs an answer (connection tests, capability checks, callbacks), or dropped (events, wire and
 // pipe packets). Ported from robotraconteur_typescript src/StreamTransport.ts and src/Client.ts.
@@ -20,8 +21,23 @@ final class ConnectionUrl
         public int $port,
         public NodeID $nodeid,
         public string $nodename,
-        public string $service
+        public string $service,
+        /** HTTP path of a WebSocket URL ("/" otherwise) */
+        public string $path = '/'
     ) {
+    }
+
+    public function isWebSocket(): bool
+    {
+        return $this->scheme === 'rr+ws' || $this->scheme === 'rr+wss';
+    }
+
+    /** The Host header value: the host, with the port when it is not the scheme's default */
+    public function hostHeader(): string
+    {
+        $host = str_contains($this->host, ':') && $this->host[0] !== '[' ? '[' . $this->host . ']' : $this->host;
+        $default = $this->scheme === 'rr+wss' ? 443 : 80;
+        return $this->port === $default ? $host : "$host:{$this->port}";
     }
 
     private static function urlError(): ConnectionException
@@ -46,13 +62,16 @@ final class ConnectionUrl
         }
         $scheme = $m[1];
         $host = $m[2] ?? '';
-        if ($scheme !== 'rr+tcp' && $scheme !== 'tcp') {
-            throw new ConnectionException("Unsupported transport \"$scheme\": this client supports rr+tcp only");
+        if (in_array($scheme, ['rrs+tcp', 'rrs+ws', 'rrs+wss'], true)) {
+            throw new ConnectionException("Unsupported transport \"$scheme\": Robot Raconteur TLS is not supported; use rr+wss for TLS");
+        }
+        if (!in_array($scheme, ['rr+tcp', 'tcp', 'rr+ws', 'rr+wss'], true)) {
+            throw new ConnectionException("Unsupported transport \"$scheme\": this client supports rr+tcp, rr+ws and rr+wss");
         }
         if ($host === '') {
             throw self::urlError();
         }
-        $port = 48653;
+        $port = ['rr+ws' => 80, 'rr+wss' => 443][$scheme] ?? 48653;
         if (($m[3] ?? '') !== '') {
             if (!preg_match('/^\d{1,5}$/', $m[3]) || (int) $m[3] > 65535) {
                 throw self::urlError();
@@ -71,7 +90,8 @@ final class ConnectionUrl
             return new self($scheme, $host, $port, $is_id ? self::urlNodeID($parts[0]) : NodeID::any(),
                 $is_id ? '' : $parts[0], $parts[1]);
         }
-        if ($path !== '') {
+        $ws = $scheme === 'rr+ws' || $scheme === 'rr+wss';
+        if ($path !== '' && (!$ws || !preg_match('#^[A-Za-z0-9._~!$&\'()*+,;=:@%/-]*$#', $path))) {
             throw self::urlError();
         }
         $params = [];
@@ -94,7 +114,7 @@ final class ConnectionUrl
             throw self::urlError();
         }
         $nodeid = isset($params['nodeid']) ? self::urlNodeID($params['nodeid']) : NodeID::any();
-        return new self($scheme, $host, $port, $nodeid, $nodename, $service);
+        return new self($scheme, $host, $port, $nodeid, $nodename, $service, '/' . $path);
     }
 }
 
@@ -107,6 +127,8 @@ final class TcpConnection
     /** @var resource|null */
     private $sock;
     private string $buf = '';
+    /** Set for rr+ws and rr+wss */
+    private ?WebSocket $ws = null;
     public NodeID $remoteNodeID;
     public string $remoteNodeName = '';
     public bool $useCombinedConnection = false;
@@ -116,26 +138,76 @@ final class TcpConnection
         $this->remoteNodeID = NodeID::any();
     }
 
-    public static function open(ConnectionUrl $u, NodeID $localNodeID, float $timeout): self
+    /**
+     * Connect, and for rr+ws and rr+wss do the WebSocket upgrade, then CreateConnection.
+     *
+     * @param array<string, mixed> $ssl stream context "ssl" options for rr+wss (such as cafile); the peer is
+     *   verified unless these turn it off
+     */
+    public static function open(ConnectionUrl $u, NodeID $localNodeID, float $timeout, array $ssl = []): self
     {
         $c = new self();
+        $deadline = microtime(true) + $timeout;
         $host = str_contains($u->host, ':') && $u->host[0] !== '[' ? '[' . $u->host . ']' : $u->host;
-        $ctx = stream_context_create(['socket' => ['tcp_nodelay' => true]]);
+        $opts = ['socket' => ['tcp_nodelay' => true]];
+        $transport = 'tcp';
+        if ($u->scheme === 'rr+wss') {
+            $transport = 'tls';
+            $opts['ssl'] = $ssl + [
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+                'allow_self_signed' => false,
+                'peer_name' => trim($u->host, '[]'),
+                'SNI_enabled' => true,
+            ];
+        }
         $errno = 0;
         $errstr = '';
-        $s = @stream_socket_client("tcp://$host:{$u->port}", $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT, $ctx);
+        // TLS failures are reported only as warnings, the cause ("certificate verify failed") in an early one
+        $warnings = [];
+        set_error_handler(static function (int $no, string $msg) use (&$warnings): bool {
+            $warnings[] = preg_replace('/^stream_socket_client\(\): /', '', $msg);
+            return true;
+        });
+        try {
+            $s = stream_socket_client("$transport://$host:{$u->port}", $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT,
+                stream_context_create($opts));
+        } finally {
+            restore_error_handler();
+        }
         if ($s === false) {
-            throw new ConnectionException("Could not connect to $host:{$u->port}: $errstr");
+            $why = array_values(array_unique(array_filter([...$warnings, $errstr], static fn ($w) => $w !== '' && !str_contains($w, 'Unknown error'))));
+            throw new ConnectionException("Could not connect to $host:{$u->port}: " . ($why ? implode('; ', $why) : 'unknown error'));
         }
         stream_set_blocking($s, false);
         $c->sock = $s;
         try {
-            $c->createConnection($u, $localNodeID, microtime(true) + $timeout);
+            if ($u->isWebSocket()) {
+                $c->webSocketHandshake($u, $deadline);
+            }
+            $c->createConnection($u, $localNodeID, $deadline);
         } catch (\Throwable $e) {
             $c->close();
             throw $e;
         }
         return $c;
+    }
+
+    private function webSocketHandshake(ConnectionUrl $u, float $deadline): void
+    {
+        $ws = new WebSocket();
+        $this->writeRaw($ws->handshakeRequest($u->hostHeader(), $u->path), $deadline);
+        while (true) {
+            $chunk = $this->readRaw($deadline);
+            $rest = $ws->feedHandshake($chunk);
+            if ($rest !== null) {
+                break;
+            }
+        }
+        $this->ws = $ws;
+        if ($rest !== '') {
+            $this->takeWebSocketBytes($rest, $deadline);
+        }
     }
 
     /** The CreateConnection stream operation (StreamTransport.ts createConnection; core ASIOStreamBaseTransport) */
@@ -231,6 +303,17 @@ final class TcpConnection
         if (strlen($data) > self::MAX_MESSAGE_SIZE - 100) {
             throw new ProtocolException('Message larger than maximum message size');
         }
+        if ($this->ws !== null) {
+            $data = WebSocket::dataFrames($data);
+        }
+        $this->writeRaw($data, $deadline);
+    }
+
+    private function writeRaw(string $data, float $deadline): void
+    {
+        if ($this->sock === null) {
+            throw new ConnectionException('Transport connection closed');
+        }
         while ($data !== '') {
             $n = @fwrite($this->sock, $data);
             if ($n === false) {
@@ -291,6 +374,42 @@ final class TcpConnection
                     }
                 }
             }
+            if ($this->ws !== null && $this->ws->closeReceived) {
+                $this->close();
+                throw new ConnectionException('Transport connection closed by the service');
+            }
+            $chunk = $this->readRaw($deadline);
+            if ($this->ws !== null) {
+                $this->takeWebSocketBytes($chunk, $deadline);
+            } else {
+                $this->buf .= $chunk;
+            }
+        }
+    }
+
+    /** Decode WebSocket frames into the message buffer, and send what the frames need in reply */
+    private function takeWebSocketBytes(string $chunk, float $deadline): void
+    {
+        try {
+            [$data, $replies] = $this->ws->feed($chunk);
+        } catch (RobotRaconteurException $e) {
+            $this->close();
+            throw $e;
+        }
+        $this->buf .= $data;
+        if ($replies !== '') {
+            try {
+                $this->writeRaw($replies, max($deadline, microtime(true) + 1.0));
+            } catch (ConnectionException) {
+                // The service may close before our close reply; any unread data is still in the buffer
+            }
+        }
+    }
+
+    /** Read what bytes are available, waiting until some are, or throw at the deadline */
+    private function readRaw(float $deadline): string
+    {
+        while (true) {
             if ($this->sock === null) {
                 throw new ConnectionException('Transport connection closed');
             }
@@ -299,17 +418,20 @@ final class TcpConnection
                 $this->close();
                 throw new ConnectionException('Transport connection closed');
             }
-            if ($chunk === '') {
-                $this->wait(true, $deadline);
-                continue;
+            if ($chunk !== '') {
+                return $chunk;
             }
-            $this->buf .= $chunk;
+            $this->wait(true, $deadline);
         }
     }
 
     public function close(): void
     {
         if ($this->sock !== null) {
+            if ($this->ws !== null && !$this->ws->closeSent && !$this->ws->closeReceived) {
+                // Best effort: a close frame, then the socket
+                @fwrite($this->sock, $this->ws->closeFrame(1000));
+            }
             @fclose($this->sock);
             $this->sock = null;
         }
@@ -335,6 +457,8 @@ final class ClientContext
     public array $attributes = [];
     /** Request timeout in seconds */
     public float $requestTimeout = 15.0;
+    /** @var array<string, mixed> TLS stream context options for rr+wss (RobotRaconteur::connect option "ssl") */
+    public array $ssl = [];
 
     private ?TcpConnection $conn = null;
     private int $requestNumber = 0;
@@ -356,7 +480,7 @@ final class ClientContext
         $this->serviceName = $u->service;
         $this->remoteNodeID = $u->nodeid;
         $this->remoteNodeName = $u->nodename;
-        $this->conn = TcpConnection::open($u, $this->nodeID, $timeout);
+        $this->conn = TcpConnection::open($u, $this->nodeID, $timeout, $this->ssl);
         try {
             $type = $this->conn->useCombinedConnection
                 ? $this->connectCombined($username, $credentials, $timeout)

@@ -4,9 +4,26 @@
 > a WordPress plugin reading robot telemetry on each request. It is not a node: it does not host services and does
 > not discover nodes, and it supports only the members listed below. Tested against the C++ core v1.4.0 test server.
 
-No extensions beyond what every PHP build has (no FFI, no sockets extension). It needs a 64-bit, little-endian PHP
-8.1 or newer, and has been tested with PHP 8.3. It connects with `stream_socket_client`, so it works on ordinary
-shared hosting that allows outbound TCP.
+No extensions beyond what every PHP build has (no FFI, no sockets extension; `rr+wss` needs PHP's usual OpenSSL
+support). It needs a 64-bit, little-endian PHP 8.1 or newer, and has been tested with PHP 8.3. It connects with
+`stream_socket_client`, so it works on ordinary shared hosting that allows outbound connections.
+
+## Transports
+
+| URL | Connection |
+|---|---|
+| `rr+tcp://host:port?service=name` | Robot Raconteur's TCP transport (default port 48653) |
+| `rr+ws://host[:port]/path?service=name` | WebSocket (default port 80) |
+| `rr+wss://host[:port]/path?service=name` | WebSocket over TLS (default port 443); the server certificate and host name are verified |
+
+WebSocket lets PHP reach a Robot Raconteur service hosted inside an ordinary web server at a path, such as an
+ASP.NET site, over port 443 through proxies and firewalls that only pass HTTPS. For example
+`rr+wss://wstest2.wasontech.com/robotraconteur?service=testobj`. The core's own TCP port also accepts WebSocket
+connections, at path `/` only.
+
+For a server whose certificate is not from a public CA, pass PHP's TLS options:
+`['ssl' => ['cafile' => '/path/ca.pem']]`. Turning verification off (`verify_peer => false`) is possible but
+explicit. Robot Raconteur's own TLS (`rrs+tcp`, `rrs+ws`, `rrs+wss`) is not supported.
 
 ## How it works
 
@@ -29,7 +46,7 @@ arrays, `varvalue`), username and password authentication, object and monitor lo
 (including exception types from your service definition), `rr+tcp://` URLs (and the old
 `tcp://host:port/node/service` form).
 
-Not supported: TLS (`rrs+tcp`), WebSockets, local transports, discovery, and subscriptions.
+Not supported: Robot Raconteur TLS (`rrs+…`; use `rr+wss`), local transports, discovery, and subscriptions.
 
 ## Value mapping
 
@@ -49,8 +66,15 @@ Not supported: TLS (`rrs+tcp`), WebSockets, local transports, discovery, and sub
 
 ## Use
 
-1. Generate thunks for the robot's service definitions and everything they import. This needs Node 22.18 or newer
-   and a checkout of `robotraconteur_typescript` next to this repo (the generator uses its parser):
+1. Get the robot's service definitions. If you do not have the `.robdef` files, pull them from the running
+   service with the core's generator:
+
+   ```sh
+   RobotRaconteurGen --pullservicedef 'rr+wss://example.com/robotraconteur?service=robot' --output-dir robdefs
+   ```
+
+2. Generate thunks for the definitions and everything they import. This needs Node 22.18 or newer and a checkout of
+   `robotraconteur_typescript` next to this repo (the generator uses its parser):
 
    ```sh
    node --experimental-transform-types --no-warnings --import ./gen/ts-resolve.mjs gen/rrphpgen.ts \
@@ -61,7 +85,7 @@ Not supported: TLS (`rrs+tcp`), WebSockets, local transports, discovery, and sub
    Commit the generated directory with your code. Imports found through `--include-path` are read but not generated:
    to send or receive their types, generate them too (list them on the command line).
 
-2. Load the runtime, then the generated thunks, and connect:
+3. Load the runtime, then the generated thunks, and connect:
 
    ```php
    require __DIR__ . '/robotraconteur_php/src/autoload.php';
@@ -72,6 +96,7 @@ Not supported: TLS (`rrs+tcp`), WebSockets, local transports, discovery, and sub
    $robot = RobotRaconteur::connect('rr+tcp://192.168.1.10:2354?service=robot', [
        'timeout' => 3,            // connect timeout, seconds
        'requestTimeout' => 3,     // per request, seconds
+       // 'ssl' => ['cafile' => '/path/ca.pem'],   // rr+wss with a private CA
        // 'username' => 'user', 'credentials' => ['password' => new RobotRaconteur\VarValue('pass', 'string')],
    ]);
    try {
@@ -108,7 +133,11 @@ scripts/podman.sh gen            # generate thunks for the core's test robdefs; 
 scripts/podman.sh test           # message unit tests, php -n check, interop tests against the test server
 scripts/podman.sh image-wp       # WordPress image (nginx, php-fpm, SQLite, pinned WordPress and wp-cli)
 scripts/podman.sh wptest         # WordPress final check: both plugins on a real WordPress
+scripts/podman.sh online         # opt-in, uses the network: tests against wstest2.wasontech.com (ASP.NET)
 ```
+
+The interop tests run every client test over `rr+tcp`, `rr+ws` to the core, and `rr+ws`/`rr+wss` through nginx at a
+path with a test CA.
 
 See `PROGRESS.md` for the state of the work and `docs/spec-discrepancies.md` for notes on the draft standards.
 

@@ -385,12 +385,18 @@ final class RobotRaconteur
      * Connect to a service and return the stub of its root object. The service definitions must be generated
      * (rrphpgen) and registered: require the generated autoload.php.
      *
-     * @param string $url such as "rr+tcp://192.168.1.10:2354?service=robot"
-     * @param array{username?: string, credentials?: array, timeout?: float, requestTimeout?: float, registry?: TypeRegistry} $options
+     * @param string $url such as "rr+tcp://192.168.1.10:2354?service=robot" or
+     *   "rr+wss://example.com/robotraconteur?service=robot"
+     * @param array{username?: string, credentials?: array, timeout?: float, requestTimeout?: float, registry?: TypeRegistry, ssl?: array} $options
+     *   ssl: PHP stream context "ssl" options for rr+wss, such as ['cafile' => '/path/ca.pem']. The certificate and
+     *   host name are verified unless these options turn it off.
      */
     public static function connect(string $url, array $options = []): ServiceStub
     {
         $ctx = new ClientContext($options['registry'] ?? TypeRegistry::default());
+        if (isset($options['ssl'])) {
+            $ctx->ssl = (array) $options['ssl'];
+        }
         if (isset($options['requestTimeout'])) {
             $ctx->requestTimeout = (float) $options['requestTimeout'];
         }

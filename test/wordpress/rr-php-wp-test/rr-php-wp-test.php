@@ -13,7 +13,8 @@
  *   test_vectors.bin      the core's test/data/test_vectors.bin
  *
  * Routes (GET, no authentication: this plugin only runs in the isolated test container):
- *   /wp-json/rr-php-wp-test/v1/run/<group>   one group of client tests, as {group, pass, fail, details}
+ *   /wp-json/rr-php-wp-test/v1/run/<group>   one group of client tests, as {group, pass, fail, details};
+ *       ?transport=ws runs them over rr+ws through this site's nginx (/robotraconteur), tcp is the default
  *   /wp-json/rr-php-wp-test/v1/groups        the group names
  *   /wp-json/rr-php-wp-test/v1/stress?n=N    N connect/read/disconnect cycles, as {n, ok, ms}
  */
@@ -78,6 +79,12 @@ add_action('rest_api_init', static function (): void {
             }
             rr_php_wp_test_load();
             rr_test_reset();
+            $transport = (string) ($req['transport'] ?? 'tcp');
+            if ($transport === 'ws') {
+                rr_test_transport('rr+ws://localhost:8080/robotraconteur');
+            } elseif ($transport !== 'tcp') {
+                return new WP_Error('rr_php_wp_test_transport', 'unknown transport', ['status' => 400]);
+            }
             $tests = rr_client_tests();
             $ran = [];
             foreach ($groups[$group] as $name) {
@@ -89,7 +96,7 @@ add_action('rest_api_init', static function (): void {
                 $ran[] = $name;
             }
             $t = $GLOBALS['rr_test'];
-            return ['group' => $group, 'tests' => $ran, 'pass' => $t['pass'], 'fail' => $t['fail'], 'details' => $t['details']];
+            return ['group' => $group, 'transport' => $transport, 'tests' => $ran, 'pass' => $t['pass'], 'fail' => $t['fail'], 'details' => $t['details']];
         },
     ]);
     register_rest_route('rr-php-wp-test/v1', '/stress', [
@@ -103,7 +110,7 @@ add_action('rest_api_init', static function (): void {
             $t0 = hrtime(true);
             for ($i = 0; $i < $n; $i++) {
                 try {
-                    $r = \RobotRaconteur\RobotRaconteur::connect(rr_test_url(S1), ['timeout' => 5]);
+                    $r = rr_connect(rr_test_url(S1), ['timeout' => 5]);
                     try {
                         if ($r->d1 === 12.345 && $r->get_o1()->d1 !== null) {
                             $ok++;

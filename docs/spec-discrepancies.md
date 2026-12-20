@@ -9,6 +9,9 @@ disagreement. The standards repo is not edited here: these are notes to fix it l
 | 1 | `object_protocol.md`, ConnectClientCombined, Response, element 3 | The `servicedefs` element is "returned if `requestservicedefs` is `true`" | The request element is named `returnservicedefs`, as in the request section of the same file (line 506). There is no `requestservicedefs` | `RobotRaconteurCore/src/RobotRaconteurNode.cpp:1462` reads `returnservicedefs`; `Client.cpp:1771` sends it |
 | 2 | `object_protocol.md`, ConnectClientCombined, Request | Lists `returnservicedefs` as "true" or "false" | Also accepts `"0"` for false, with surrounding whitespace trimmed and any case (`FALSE`). Any other value, or no element, means true | `RobotRaconteurNode.cpp:1464-1468` |
 
+| 3 | `tcp_transport.md`, URL, path | For WebSockets "Robot Raconteur ignores the path"; to a TCP transport in WebSocket mode the path "should be empty or a single slash" | The core's WebSocket server answers `404 File not found` to any path other than `/` or `*`. A web server hosting Robot Raconteur at a path (or a proxy) must forward it as `/` | `websocket_stream.hpp:321` |
+| 4 | `tcp_transport.md`, WebSocket framing | "Each frame must contain no more than 64 KB of data" | The core sends complete binary frames of at most 65535 bytes (clipped at the 16-bit length), and accepts larger received frames. This client sends the same way | `websocket_stream.hpp:1120` (`async_write_message`) |
+
 This client sends `returnservicedefs = "false"` and never reads `servicedefs`, because the generated thunks carry
 the types.
 

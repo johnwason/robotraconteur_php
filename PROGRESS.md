@@ -21,6 +21,23 @@ Plan: pure-PHP client with generated thunks (approved 2026-12-20). All milestone
   concurrent example reads; no connections left open to the test server; no PHP notices, warnings or errors in any
   log.
 
+## WebSocket transport (branch `websocket`, 2026-12-20)
+
+`rr+ws` and `rr+wss` (`src/WebSocket.php`), so PHP can reach Robot Raconteur hosted in a web server (ASP.NET) at
+a path, over port 443.
+
+- `scripts/podman.sh test --repeat 3`: 12/12 passed. Interop runs the 23 client tests over four transports (tcp, ws
+  to the core, ws through nginx at `/robotraconteur`, wss through nginx with a test CA): 320,357 checks, plus
+  transport tests (certificate and host-name verification, 404, redirect, wss to plain HTTP, 50 short connections).
+  WebSocket unit tests: 303 checks (handshake, frame sizes, fragments, ping, close, malformed frames).
+- `scripts/podman.sh wptest --repeat 3`: 3/3 passed, now also running every client test group over `rr+ws`
+  through WordPress's own nginx at `/robotraconteur`, and the example plugin reading over `rr+ws`.
+- `scripts/podman.sh online`: 78/78 against `rr+wss://` and `rr+ws://wstest2.wasontech.com/robotraconteur`
+  (ASP.NET): about 0.3–0.5 s to connect, 70–80 ms per call, 0.5–0.6 s per connect, call, disconnect from the test
+  machine.
+- The core's test server is started with `ROBOTRACONTEUR_TCP_SERVER_REUSEADDR=true`: WebSocket servers close TCP
+  first, so the port sits in TIME_WAIT and back-to-back test runs could not bind it.
+
 ## Known limits and ideas
 
 - Generated thunks are needed for every type sent or received, including types from imported definitions. The

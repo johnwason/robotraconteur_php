@@ -10,6 +10,6 @@ if (class_exists(\RobotRaconteur\ServiceStub::class, false)) {
     return;
 }
 
-foreach (['DataTypes', 'Errors', 'NodeID', 'Values', 'Numeric', 'Message', 'Types', 'Pack', 'Client', 'ServiceStub'] as $f) {
+foreach (['DataTypes', 'Errors', 'NodeID', 'Values', 'Numeric', 'Message', 'Types', 'Pack', 'WebSocket', 'Client', 'ServiceStub'] as $f) {
     require_once __DIR__ . "/$f.php";
 }

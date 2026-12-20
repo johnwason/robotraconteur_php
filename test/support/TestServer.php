@@ -35,7 +35,10 @@ final class TestServer
         }
         $cmd = [$bin, '--robotraconteur-discovery-listening-enable=false', '--robotraconteur-discovery-announce-enable=false',
             '--robotraconteur-tcp-listen-localhost=true'];
-        $p = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $this->pipes);
+        // WebSocket servers close TCP first, leaving the listening port in TIME_WAIT: without SO_REUSEADDR the
+        // next test run could not bind it for a minute (core TcpTransport.cpp, StartServer)
+        $env = getenv() + ['ROBOTRACONTEUR_TCP_SERVER_REUSEADDR' => 'true'];
+        $p = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $this->pipes, null, $env);
         if ($p === false) {
             throw new RuntimeException('Could not start the C++ test server');
         }

@@ -16,9 +16,26 @@ use RobotRaconteur\ServiceStub;
 
 const RR_TEST_PORT = 22222;
 
+/**
+ * The transport the client tests use: the URL before "?service=", and connect options added to every connect
+ * (such as the test CA for rr+wss). Set with rr_test_transport().
+ */
+$GLOBALS['rr_test_transport'] = ['base' => 'rr+tcp://localhost:' . RR_TEST_PORT, 'options' => []];
+
+function rr_test_transport(string $base, array $options = []): void
+{
+    $GLOBALS['rr_test_transport'] = ['base' => $base, 'options' => $options];
+}
+
 function rr_test_url(string $service): string
 {
-    return 'rr+tcp://localhost:' . RR_TEST_PORT . '?service=' . $service;
+    return $GLOBALS['rr_test_transport']['base'] . '?service=' . $service;
+}
+
+/** RobotRaconteur::connect with the transport's options */
+function rr_connect(string $url, array $options = []): ServiceStub
+{
+    return RobotRaconteur::connect($url, $options + $GLOBALS['rr_test_transport']['options']);
 }
 
 const S1 = 'RobotRaconteurTestService';
@@ -29,7 +46,7 @@ const AUTH = 'RobotRaconteurTestService_auth';
 function with_client(string $service, callable $f): callable
 {
     return static function () use ($service, $f) {
-        $r = RobotRaconteur::connect(rr_test_url($service));
+        $r = rr_connect(rr_test_url($service));
         try {
             $f($r);
         } finally {
@@ -40,7 +57,7 @@ function with_client(string $service, callable $f): callable
 
 function test_service_information(): void
 {
-    $r = RobotRaconteur::connect(rr_test_url(S1));
+    $r = rr_connect(rr_test_url(S1));
     check_eq($r->rrObjectType(), 'com.robotraconteur.testing.TestService1.testroot');
     check($r instanceof Com\Robotraconteur\Testing\TestService1\testrootStub);
     RobotRaconteur::disconnect($r);
@@ -63,16 +80,16 @@ function password(string $p): array
 function test_authentication(): void
 {
     foreach ([['testuser1', 'testpass1'], ['testuser2', 'testpass2']] as [$user, $pass]) {
-        $r = RobotRaconteur::connect(rr_test_url(AUTH), ['username' => $user, 'credentials' => password($pass)]);
+        $r = rr_connect(rr_test_url(AUTH), ['username' => $user, 'credentials' => password($pass)]);
         $r->func3(2.2, 3.3);
         RobotRaconteur::disconnect($r);
     }
     check_throws(\RobotRaconteur\AuthenticationException::class, function () {
-        $r = RobotRaconteur::connect(rr_test_url(AUTH), ['username' => 'testuser2', 'credentials' => password('testpass1')]);
+        $r = rr_connect(rr_test_url(AUTH), ['username' => 'testuser2', 'credentials' => password('testpass1')]);
         $r->func3(2.2, 3.3);
     });
     check_throws(\RobotRaconteur\RobotRaconteurException::class, function () {
-        $r = RobotRaconteur::connect(rr_test_url(AUTH));
+        $r = rr_connect(rr_test_url(AUTH));
         $r->func3(2.2, 3.3);
     });
 }
@@ -81,7 +98,7 @@ function test_authentication(): void
 function test_object_locks(): void
 {
     $connect = static function (string $user, string $pass): array {
-        $r = RobotRaconteur::connect(rr_test_url(AUTH), ['username' => $user, 'credentials' => password($pass)]);
+        $r = rr_connect(rr_test_url(AUTH), ['username' => $user, 'credentials' => password($pass)]);
         $o = $r->get_o1();
         return ['r' => $r, 'o' => $o, 'o2' => $o->get_o2_1()];
     };
@@ -164,9 +181,9 @@ function test_unsupported_members(ServiceStub $r): void
 function test_connection_errors(): void
 {
     check_throws(\RobotRaconteur\ConnectionException::class, fn () => RobotRaconteur::connect('rr+tcp://localhost:1?service=x', ['timeout' => 2]));
-    check_throws(\RobotRaconteur\ServiceNotFoundException::class, fn () => RobotRaconteur::connect(rr_test_url('no_such_service')));
-    check_throws(\RobotRaconteur\NodeNotFoundException::class, fn () => RobotRaconteur::connect('rr+tcp://localhost:' . RR_TEST_PORT
-        . '?service=' . S1 . '&nodeid={00112233-4455-6677-8899-aabbccddeeff}'));
+    check_throws(\RobotRaconteur\ServiceNotFoundException::class, fn () => rr_connect(rr_test_url('no_such_service')));
+    check_throws(\RobotRaconteur\NodeNotFoundException::class, fn () => rr_connect(rr_test_url(S1)
+        . '&nodeid={00112233-4455-6677-8899-aabbccddeeff}'));
 }
 
 /**

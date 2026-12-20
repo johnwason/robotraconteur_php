@@ -8,18 +8,19 @@ and connects with `ConnectClientCombined` + `returnservicedefs = "false"`.
 
 - Work only in `/home/wasonj/scratch/rr_php`, `/tmp` and the Claude folders. No local network access.
 - Every build and test runs in podman with `-j2` and `--network=none` (`scripts/podman.sh`). Only the image builds
-  (`image`, `image-wp`) use the network. There is no PHP on the host.
+  (`image`, `image-wp`) and the opt-in `online` command use the network. The user allowed online tests against
+  wstest2.wasontech.com (2026-12-20); no other public host. There is no PHP on the host.
 - `../robotraconteur` (core, pinned v1.4.0 `e1e423a4`), `../robotraconteur_typescript`,
   `../robotraconteur_standards` and `../robotraconteur_julia` are read-only references. Do not edit them.
 - Authority: C++ core > standards drafts > TypeScript port. Record disagreements in `docs/spec-discrepancies.md`.
 - Local git, small commits, no remote, no push. Commit messages end with the Co-Authored-By line.
 - Out of scope, by decision: memories (dropped by the user), events, callbacks, pipes, streaming wires, services,
-  discovery, TLS, WebSockets.
+  discovery, Robot Raconteur TLS (`rrs+…`). WebSockets (`rr+ws`, `rr+wss`) are supported (branch `websocket`).
 
 ## Layout
 
 - `src/`: runtime, namespace `RobotRaconteur` (`autoload.php` loads it). `Message.php` (message v2),
-  `Client.php` (URL parsing, `TcpConnection`, `ClientContext`), `ServiceStub.php` (stub base, `WireClient`,
+  `Client.php` (URL parsing, `TcpConnection`, `ClientContext`), `WebSocket.php` (handshake and frames), `ServiceStub.php` (stub base, `WireClient`,
   `GeneratorClient`, `RobotRaconteur::connect`), `Pack.php` (values ↔ elements, driven by type strings),
   `Types.php` (`TypeDef` parser for type strings, `TypeRegistry`), `Numeric.php`, `Values.php`, `Errors.php`
   (generated from the core's `Error.h`).
@@ -34,7 +35,8 @@ and connects with `ConnectClientCombined` + `returnservicedefs = "false"`.
 
 ```sh
 scripts/podman.sh image | build | gen | test [--repeat N] [files] | image-wp | wptest [--repeat N] | shell [cmd]
-RRTEST_ONLY=TestPods scripts/podman.sh test test/interop/test_interop.php   # one client test
+scripts/podman.sh online   # opt-in, network: pull wstest2's robdef with RobotRaconteurGen, generate, test
+RRTEST_ONLY=TestPods RRTEST_TRANSPORT=wss-proxy scripts/podman.sh test test/interop/test_interop.php   # one test, one transport
 ```
 
 `build` must run before `test`/`wptest` (test server in `build/rr`), and `gen` before both (`build/generated`).

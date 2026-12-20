@@ -217,7 +217,10 @@ rr_run('connection URL parsing', function () {
         $e = check_throws(ConnectionException::class, fn () => ConnectionUrl::parse($bad), $bad);
         check_eq($e?->getMessage(), 'Invalid connection URL', $bad);
     }
-    check_throws(ConnectionException::class, fn () => ConnectionUrl::parse('rr+ws://localhost?service=s'), 'ws not supported');
+    foreach (['rrs+tcp://localhost?service=s', 'rr+local:///?service=s', 'rr+intra:///?service=s', 'https://h/?service=s'] as $u) {
+        $e = check_throws(ConnectionException::class, fn () => ConnectionUrl::parse($u), "$u not supported");
+        check(str_contains((string) $e?->getMessage(), 'Unsupported transport'), (string) $e?->getMessage());
+    }
 });
 
 rr_run('MessageSerialization Test', function () {
