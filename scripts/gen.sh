@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Generates PHP thunks for the core's test robdefs into build/generated (scripts/podman.sh gen, Node image).
+set -euo pipefail
+cd /work/robotraconteur_php
+RR=/work/robotraconteur
+rm -rf build/generated
+node --experimental-transform-types --no-warnings --import ./gen/ts-resolve.mjs gen/rrphpgen.ts --outdir build/generated \
+  "$RR"/test/robdef/*.robdef "$RR"/RobotRaconteurCore/src/RobotRaconteurServiceIndex.robdef
+if [ -d gen/tests ] && ls gen/tests/*.test.ts > /dev/null 2>&1; then
+  node --experimental-transform-types --no-warnings --import ./gen/ts-resolve.mjs --test gen/tests/*.test.ts
+fi
