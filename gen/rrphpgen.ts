@@ -83,7 +83,22 @@ export function qualify(name: string, def: ServiceDefinition): string
 
 function phpString(s: string): string
 {
-    return "'" + s.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
+    // Printable text in single quotes; anything with control characters in double quotes with escapes
+    if (!/[\x00-\x1f\x7f]/.test(s)) return "'" + s.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
+    let o = "";
+    for (const ch of s)
+    {
+        const c = ch.codePointAt(0)!;
+        if (ch === "\\") o += "\\\\";
+        else if (ch === '"') o += '\\"';
+        else if (ch === "$") o += "\\$";
+        else if (ch === "\n") o += "\\n";
+        else if (ch === "\r") o += "\\r";
+        else if (ch === "\t") o += "\\t";
+        else if (c < 0x20 || c === 0x7f) o += "\\x" + c.toString(16).padStart(2, "0");
+        else o += ch;
+    }
+    return '"' + o + '"';
 }
 
 /** A PHP literal for a JSON-like value */
@@ -133,10 +148,21 @@ function phpDocType(t: TypeDefinition, def: ServiceDefinition, prefix: string): 
     return s;
 }
 
-/** A constant's value as a PHP literal, or undefined if it cannot be one (structure constants) */
-function constantValue(c: ConstantDefinition): string | undefined
+/**
+ * A constant's value as a PHP constant expression, or undefined if it cannot be one. Structure constants
+ * ({field: other_constant, ...}) become arrays of the other constants of the same class.
+ */
+function constantValue(c: ConstantDefinition, names: Set<string>): string | undefined
 {
     const v = c.value.trim();
+    if (c.type.type === "struct")
+    {
+        const m = /^\{(.*)\}$/s.exec(v);
+        if (!m) return undefined;
+        const fields = m[1]!.trim() === "" ? [] : m[1]!.split(",").map((x) => /^\s*(\w+)\s*:\s*(\w+)\s*$/.exec(x));
+        if (fields.some((x) => !x || !names.has(x[2]!))) return undefined;
+        return "[" + fields.map((x) => `${phpString(x![1]!)} => self::${x![2]}`).join(", ") + "]";
+    }
     if (c.type.type === "string")
     {
         try
@@ -186,9 +212,10 @@ function header(ns: string, def: ServiceDefinition): string
 function constantsBlock(constants: ConstantDefinition[], indent: string): string
 {
     let s = "";
+    const names = new Set(constants.map((c) => c.name));
     for (const c of constants)
     {
-        const v = constantValue(c);
+        const v = constantValue(c, names);
         if (v === undefined)
         {
             s += `${indent}// constant ${c.name} (${c.type.type}) = ${c.value.replace(/\n/g, " ")} is not generated\n`;
